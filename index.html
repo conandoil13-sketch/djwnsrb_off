@@ -542,6 +542,14 @@
                 <div class="overflow-x-auto pb-4 custom-scrollbar">
                     <table class="w-full border-collapse min-w-[1000px] text-center text-sm">
                         <tbody>
+                            <tr class="bg-slate-800 text-white text-[10px] font-black tracking-widest">
+                                <td class="p-3 border border-slate-700 uppercase w-20">문항</td>
+                                <script>
+                                    for (let i = 1; i <= 20; i++) {
+                                        document.write(`<td class="p-2 border border-slate-700">${i}</td>`);
+                                    }
+                                </script>
+                            </tr>
                             <tr class="bg-slate-50/50">
                                 <td
                                     class="p-3 border border-slate-200 text-[10px] font-black text-slate-400 uppercase w-20">
@@ -557,7 +565,7 @@
                                     배점</td>
                                 <script>
                                     for (let i = 1; i <= 20; i++) {
-                                        document.write(`<td class="p-1 border border-slate-200"><select id="pt-${i}" class="w-full text-center py-2 text-xs font-bold bg-white border border-slate-100 rounded-lg outline-none"><option value="2">2</option><option value="3" selected>3</option></select></td>`);
+                                        document.write(`<td class="p-1 border border-slate-200"><select id="pt-${i}" class="w-full text-center py-2 text-xs font-bold bg-white border border-slate-100 rounded-lg outline-none"><option value="2" selected>2</option><option value="3">3</option></select></td>`);
                                     }
                                 </script>
                             </tr>
@@ -577,7 +585,10 @@
                                             data-lucide="arrow-up-down" size="10"></i></div>
                                 </th>
                                 <script>
-                                    for (let i = 1; i <= 20; i++) document.write(`<th class="p-2 border-r border-slate-700">${i}</th>`);
+                                    for (let i = 1; i <= 20; i++) {
+                                        const groupBorder = i % 5 === 0 && i < 20 ? ' border-r-4 border-r-slate-400' : ' border-r border-slate-700';
+                                        document.write(`<th class="p-2${groupBorder}">${i}</th>`);
+                                    }
                                 </script>
                                 <th class="px-6 py-4 bg-indigo-500">총점 (50)</th>
                                 <th class="px-6 py-4 bg-rose-500">오답</th>
@@ -937,6 +948,29 @@
                 .filter(s => passesFilter(s));
         }
 
+        function compareStudentsForCurrentSort(a, b) {
+            const dA = getWeekDataSafe(a, currentWeek);
+            const dB = getWeekDataSafe(b, currentWeek);
+
+            let vA, vB;
+            if (sortKey === 'name') { vA = a.name || ''; vB = b.name || ''; }
+            else if (sortKey === 'homework') { vA = dA.homework || ''; vB = dB.homework || ''; }
+            else { vA = Number(dA[sortKey] || 0); vB = Number(dB[sortKey] || 0); }
+
+            let result;
+            if (typeof vA === 'string' || typeof vB === 'string') {
+                result = String(vA).localeCompare(String(vB), 'ko-KR', { numeric: true, sensitivity: 'base' });
+            } else {
+                result = vA - vB;
+            }
+
+            return sortDir === 'asc' ? result : -result;
+        }
+
+        function getVisibleStudents({ includeSearch = true } = {}) {
+            return getFilteredStudents({ includeSearch }).slice().sort(compareStudentsForCurrentSort);
+        }
+
         function openFilterModal() {
             syncActiveInputs({ save: true });
 
@@ -1001,7 +1035,7 @@
         async function copyTableToExcel() {
             syncActiveInputs({ save: true });
 
-            const filtered = getFilteredStudents({ includeSearch: true });
+            const filtered = getVisibleStudents({ includeSearch: true });
             if (filtered.length === 0) return showToast("조건에 해당하는 학생이 없습니다.");
 
             let tsv = "이름\t학생번호\t학부모번호\t과제/출석\t시험1\t시험2\t오답\n";
@@ -1052,7 +1086,7 @@
             if (menu) menu.style.display = 'none';
 
             // ✅ 검색+필터 결과만 대상으로
-            const students = getFilteredStudents({ includeSearch: true });
+            const students = getVisibleStudents({ includeSearch: true });
             if (!students.length) return showToast("조건에 해당하는 학생이 없습니다.");
 
             let lines = [];
@@ -1218,18 +1252,7 @@
             const tbody = document.getElementById('student-table-body');
 
             // ✅ 여기서만 “검색+필터” 반영
-            let filtered = getFilteredStudents({ includeSearch: true });
-
-            filtered.sort((a, b) => {
-                const dA = getWeekDataSafe(a, currentWeek);
-                const dB = getWeekDataSafe(b, currentWeek);
-
-                let vA, vB;
-                if (sortKey === 'name') { vA = a.name; vB = b.name; }
-                else if (sortKey === 'homework') { vA = dA.homework; vB = dB.homework; }
-                else { vA = dA[sortKey] || 0; vB = dB[sortKey] || 0; }
-                return vA < vB ? (sortDir === 'asc' ? -1 : 1) : (vA > vB ? (sortDir === 'asc' ? 1 : -1) : 0);
-            });
+            let filtered = getVisibleStudents({ includeSearch: true });
 
             _lastVisibleStudentIds = filtered.map(s => s.id);
 
@@ -1283,9 +1306,13 @@
 
         function renderGradingTable() {
             const tbody = document.getElementById('grading-body');
-            tbody.innerHTML = gradingData.map(row => {
+            const rows = [...gradingData].sort(compareGradingRowsByName);
+            tbody.innerHTML = rows.map(row => {
                 let ins = '';
-                for (let i = 0; i < 20; i++) ins += `<td class="p-1 border-r border-slate-200"><input type="text" value="${row.answers[i]}" oninput="gradingData.find(d=>d.id==='${row.id}').answers[${i}]=this.value" class="w-8 h-8 text-center text-xs font-bold bg-white border border-slate-100 rounded outline-none focus:bg-indigo-50"></td>`;
+                for (let i = 0; i < 20; i++) {
+                    const groupBorder = (i + 1) % 5 === 0 && i < 19 ? ' border-r-4 border-r-slate-500' : ' border-r border-slate-200';
+                    ins += `<td class="p-1${groupBorder}"><input type="text" value="${row.answers[i]}" oninput="gradingData.find(d=>d.id==='${row.id}').answers[${i}]=this.value" class="w-8 h-8 text-center text-xs font-bold bg-white border border-slate-100 rounded outline-none focus:bg-indigo-50"></td>`;
+                }
                 return `<tr class="hover:bg-slate-50">
           <td class="px-2 text-center"><button onclick="gradingData=gradingData.filter(d=>d.id!=='${row.id}');renderGradingTable();" class="text-slate-300 hover:text-rose-500"><i data-lucide="x-circle" size="14"></i></button></td>
           <td class="px-4 font-bold sticky left-10 bg-white border-r z-10">${escapeHtml(row.name)}</td>
@@ -1295,6 +1322,11 @@
         </tr>`;
             }).join('');
             updateStats(); lucide.createIcons();
+        }
+
+        function compareGradingRowsByName(a, b) {
+            const result = String(a.name || '').localeCompare(String(b.name || ''), 'ko-KR', { numeric: true, sensitivity: 'base' });
+            return gradingSortDir === 'asc' ? result : -result;
         }
 
         function renderLineChart(myData, classData) {
@@ -1317,6 +1349,36 @@
             if (myData.length) draw(myData, "#4f46e5");
         }
 
+        function getRecordedWeekData(s) {
+            const weeksObj = s.weeks && typeof s.weeks === 'object' ? s.weeks : {};
+            return Object.entries(weeksObj)
+                .map(([week, data]) => ({ week: Number(week), data }))
+                .filter(({ week, data }) => Number.isFinite(week) && week >= 1 && week <= totalWeeks && data);
+        }
+
+        function calculateStudentCardStats(s) {
+            const recorded = getRecordedWeekData(s);
+            const attendanceWeeks = recorded.filter(({ data }) => (data.homework || '') !== '신규');
+            const attendedWeeks = attendanceWeeks.filter(({ data }) => (data.homework || '') !== '결석');
+            const homeworkWeeks = attendanceWeeks.filter(({ data }) => (data.homework || '') !== '결석');
+            const submittedWeeks = homeworkWeeks.filter(({ data }) => (data.homework || '') === '제출');
+
+            const scoreValues = recorded
+                .map(({ data }) => {
+                    const exam1 = Number(data.exam1 || 0);
+                    const exam2 = Number(data.exam2 || 0);
+                    if (exam1 === 0 && exam2 === 0) return null;
+                    return (exam1 + exam2) / 2;
+                })
+                .filter(v => v !== null);
+
+            return {
+                attendanceRate: attendanceWeeks.length ? Math.round(attendedWeeks.length / attendanceWeeks.length * 100) : 0,
+                averageScore: scoreValues.length ? (scoreValues.reduce((a, b) => a + b, 0) / scoreValues.length).toFixed(1) : '0',
+                homeworkRate: homeworkWeeks.length ? Math.round(submittedWeeks.length / homeworkWeeks.length * 100) : 0
+            };
+        }
+
         function openStudentCard(id) {
             syncActiveInputs();
             currentModalStudentId = id;
@@ -1325,6 +1387,11 @@
             document.getElementById('modal-notes').value = s.notes || '';
             document.getElementById('modal-mock-june').innerText = s.mock.june + "점";
             document.getElementById('modal-mock-sept').innerText = s.mock.sept + "점";
+
+            const stats = calculateStudentCardStats(s);
+            document.getElementById('modal-att-rate').innerText = stats.attendanceRate + "%";
+            document.getElementById('modal-avg-score').innerText = stats.averageScore;
+            document.getElementById('modal-hw-rate').innerText = stats.homeworkRate + "%";
 
             const wb = document.getElementById('withdraw-trigger-btn');
             if (s.withdrawn) {
@@ -1435,7 +1502,16 @@
         function saveNotes() { db.students.find(x => x.id === currentModalStudentId).notes = document.getElementById('modal-notes').value; saveDB(); }
         function restoreStudent(id) { const s = db.students.find(x => x.id === id); s.withdrawn = false; s.withdrawnAt = 0; saveDB(); renderWithdrawnTable(); renderTable(); closeModal(); showToast("복원되었습니다."); }
         function deleteStudentForever(id) { openConfirm("영구 삭제", "데이터를 되돌릴 수 없습니다.", () => { db.students = db.students.filter(x => x.id !== id); saveDB(); renderWithdrawnTable(); }); }
-        function loadStudentsToGrading() { gradingData = db.students.filter(s => s.classId === currentClassId && !s.withdrawn).map(s => ({ id: s.id, name: s.name, answers: Array(20).fill(""), score: 0, wrongs: 0 })); renderGradingTable(); showToast("학생 명단 동기화 완료"); }
+        function loadStudentsToGrading() {
+            gradingSortDir = 'asc';
+            gradingData = db.students
+                .filter(s => s.classId === currentClassId && !s.withdrawn)
+                .slice()
+                .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ko-KR', { numeric: true, sensitivity: 'base' }))
+                .map(s => ({ id: s.id, name: s.name, answers: Array(20).fill(""), score: 0, wrongs: 0 }));
+            renderGradingTable();
+            showToast("학생 명단 동기화 완료");
+        }
         function runGrading() {
             const key = Array.from({ length: 20 }, (_, i) => document.getElementById(`ans-${i + 1}`).value || "");
             const pts = Array.from({ length: 20 }, (_, i) => parseInt(document.getElementById(`pt-${i + 1}`).value));
@@ -1572,7 +1648,20 @@
         function setTransferTarget(t) { transferTarget = t; document.getElementById('btn-target-exam1').className = t === 'exam1' ? "flex-1 py-3 bg-emerald-600 text-white rounded-xl font-black text-sm" : "flex-1 py-3 bg-slate-100 text-slate-400 rounded-xl font-black text-sm"; document.getElementById('btn-target-exam2').className = t === 'exam2' ? "flex-1 py-3 bg-emerald-600 text-white rounded-xl font-black text-sm" : "flex-1 py-3 bg-slate-100 text-slate-400 rounded-xl font-black text-sm"; }
         function executeTransfer() { const w = document.getElementById('transfer-week-select').value; gradingData.forEach(d => { const s = db.students.find(x => x.id === d.id); if (!s.weeks[w]) s.weeks[w] = { homework: '미제출', exam1: 0, exam2: 0, incorrect: '' }; s.weeks[w][transferTarget] = d.score; }); saveDB(); closeTransferModal(); renderTable(); showToast("시험 점수 전송 완료"); }
 
-        function exportBackupJSON() { syncActiveInputs(); const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `SmartAcademy_Backup_${new Date().toISOString().slice(0, 10)}.json`; a.click(); }
+        function getSortedBackupDB() {
+            const classOrder = new Map((db.classes || []).map((c, i) => [c.id, i]));
+            return {
+                ...db,
+                classes: [...(db.classes || [])],
+                students: [...(db.students || [])].sort((a, b) => {
+                    const classDiff = (classOrder.get(a.classId) ?? 999999) - (classOrder.get(b.classId) ?? 999999);
+                    if (classDiff !== 0) return classDiff;
+                    return String(a.name || '').localeCompare(String(b.name || ''), 'ko-KR', { numeric: true, sensitivity: 'base' });
+                })
+            };
+        }
+
+        function exportBackupJSON() { syncActiveInputs(); const exportDB = getSortedBackupDB(); const blob = new Blob([JSON.stringify(exportDB, null, 2)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `SmartAcademy_Backup_${new Date().toISOString().slice(0, 10)}.json`; a.click(); }
         function triggerImportBackupJSON() { const i = document.getElementById('backup-file-input'); i.onchange = e => { const f = e.target.files[0]; const r = new FileReader(); r.onload = ev => { db = JSON.parse(ev.target.result); normalizeDB(); saveDBImmediate(); renderClassSelection(); showToast("백업 불러오기 완료"); }; r.readAsText(f); }; i.click(); }
         function triggerResetData() { openConfirm("초기화", "모든 데이터가 삭제됩니다. 계속하시겠습니까?", () => { localStorage.clear(); location.reload(); }); }
         function editClass(id, e) { e.stopPropagation(); openClassModal(id); }
